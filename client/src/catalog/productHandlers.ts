@@ -1,22 +1,8 @@
 import {
-    ApiErrorResponse,
     ImageResponse,
     ProductResponse,
 } from '@/types';
-
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(`${API_BASE_URL}${path}`, init);
-    const payload: unknown = await response.json().catch(() => null);
-
-    if (!response.ok) {
-        const errorPayload = payload as Partial<ApiErrorResponse> | null;
-        throw new Error(errorPayload?.error || `Request failed with status ${response.status}`);
-    }
-
-    return payload as T;
-}
+import { apiRequest as request } from '@/lib/api';
 
 /** GET /catalog/products?q=... */
 export const searchProducts = async (searchTerm: string): Promise<ProductResponse[]> => {

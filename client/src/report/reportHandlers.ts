@@ -3,38 +3,24 @@ import {
    MartinReportListResponse,
    ReportProductResponse,
    UpdateMartinReportRequest,
-   ApiErrorResponse
 } from '@/types';
+import { apiBlob, apiRequest as request } from '@/lib/api';
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(`${API_BASE_URL}${path}`, init);
-    const payload: unknown = await response.json().catch(() => null);
-
-    if (!response.ok) {
-        const errorPayload = payload as Partial<ApiErrorResponse> | null;
-        throw new Error(errorPayload?.error || `Request failed with status ${response.status}`);
-    }
-
-    return payload as T;
-}
-
-/** GET /report/ */
+/** GET /report */
 export const listMartinReports = async (): Promise<MartinReportListResponse[]> => {
     try {
-        return await request<MartinReportListResponse[]>('/report/');
+        return await request<MartinReportListResponse[]>('/report');
     } catch (error) {
         console.error('Error fetching Martin reports:', error);
         return [];
     }
 };
 
-/** POST /report/ */
+/** POST /report */
 export const createMartinReport = async (name: string): Promise<MartinReportListResponse | null> => {
     try {
         const payload: CreateMartinReportRequest = { name };
-        return await request<MartinReportListResponse>('/report/', {
+        return await request<MartinReportListResponse>('/report', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
@@ -96,18 +82,10 @@ export const getReportProducts = async (reportId: number): Promise<ReportProduct
 
 /** GET /report/template */
 export const downloadImportTemplate = async (): Promise<Blob> => {
-    const response = await fetch(`${API_BASE_URL}/report/template`);
-    if (!response.ok) {
-        throw new Error(`Request failed with status ${response.status}`);
-    }
-    return await response.blob();
+    return await apiBlob('/report/template');
 };
 
 /** GET /report/{name}/pdf */
 export const exportMartinReportPdf = async (reportName: string): Promise<Blob> => {
-    const response = await fetch(`${API_BASE_URL}/report/${encodeURIComponent(reportName)}/pdf`);
-    if (!response.ok) {
-        throw new Error(`Request failed with status ${response.status}`);
-    }
-    return await response.blob();
+    return await apiBlob(`/report/${encodeURIComponent(reportName)}/pdf`);
 };

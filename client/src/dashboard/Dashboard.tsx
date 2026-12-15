@@ -1,21 +1,20 @@
 "use client";
 
-import React from 'react';
-import { 
-  BookOpen, 
-  RefreshCw, 
-  Scan, 
-  CheckSquare, 
-  ArrowRight, 
-  Rocket, 
-  FileText, 
-  MoreVertical, 
+import {
+  BookOpen,
+  RefreshCw,
+  CheckSquare,
+  ArrowRight,
+  Rocket,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { cn } from '@/lib/utils';
 import Link from 'next/link';
+import { displayNameOf } from '@/auth/authHandlers';
+import { useCurrentUser } from '@/auth/CurrentUser';
 
 export function Dashboard() {
+  const user = useCurrentUser();
+
   return (
     <div className="max-w-6xl mx-auto">
       {/* Welcome Hero Section */}
@@ -27,7 +26,7 @@ export function Dashboard() {
           className="max-w-4xl"
         >
           <h1 className="text-5xl font-extrabold text-on-surface tracking-tight mb-4 leading-tight">
-            Welcome back, <span className="text-primary">Dr. Cody</span>.
+            Welcome back{user ? <>, <span className="text-primary">{displayNameOf(user)}</span></> : null}.
           </h1>
           <p className="text-on-surface-variant text-lg max-w-2xl leading-relaxed">
             Access your medical production suite. Efficiently manage catalogs, convert medical documentation, and streamline your clinical workflow with precision tools.
@@ -76,31 +75,10 @@ export function Dashboard() {
           </div>
         </motion.div>
 
-        {/* Extraction Card */}
-        <motion.div 
-          whileHover={{ scale: 1.01 }}
-          className="group bg-surface-container-lowest p-8 rounded-xl ambient-shadow flex flex-col justify-between hover:bg-surface-container-low transition-all duration-300 relative overflow-hidden"
-        >
-          <div className="relative z-10">
-            <div className="w-12 h-12 rounded-lg bg-secondary-container text-secondary flex items-center justify-center mb-6">
-              <Scan className="w-6 h-6" />
-            </div>
-            <h2 className="text-2xl font-bold text-on-surface mb-2">Extraction</h2>
-            <p className="text-on-surface-variant">Extract text and data from physical medical reports with our high-precision optical recognition engine.</p>
-          </div>
-          <div className="mt-8 flex items-center gap-2 text-primary font-semibold text-sm group-hover:gap-4 transition-all">
-            <Link href="/extraction">Open Workbench</Link>
-            <ArrowRight className="w-4 h-4" />
-          </div>
-          <div className="absolute top-0 right-0 p-4">
-            <span className="px-3 py-1 bg-error-container/40 text-on-error-container text-[10px] font-bold rounded-full uppercase tracking-widest">New</span>
-          </div>
-        </motion.div>
-
         {/* Report Card */}
-        <motion.div 
+        <motion.div
           whileHover={{ scale: 1.01 }}
-            className="group lg:col-span-2 bg-primary text-on-primary p-8 rounded-xl shadow-[0_12px_40px_rgba(0,93,182,0.15)] flex items-center justify-between hover:bg-primary-dim transition-all duration-300 relative overflow-hidden"
+            className="group md:col-span-2 lg:col-span-3 bg-primary text-on-primary p-8 rounded-xl shadow-[0_12px_40px_rgba(0,93,182,0.15)] flex items-center justify-between hover:bg-primary-dim transition-all duration-300 relative overflow-hidden"
         >
           <div className="max-w-md relative z-10">
             <div className="w-12 h-12 rounded-lg bg-white/20 flex items-center justify-center mb-6">
@@ -126,77 +104,6 @@ export function Dashboard() {
           </div>
         </motion.div>
       </section>
-
-      {/* Secondary Info & Activity */}
-      <section className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-        <div className="lg:col-span-3">
-          <div className="flex items-center justify-between mb-8">
-            <h3 className="text-xl font-bold tracking-tight">Recent Production Files</h3>
-            <Link href="/files" className="cursor-pointer text-primary font-bold text-sm hover:underline">View All</Link>
-          </div>
-          <div className="space-y-4">
-            <FileRow 
-              name="Batch_Request_042.pdf" 
-              info="Modified 2 hours ago • 4.2 MB" 
-              status="Processed" 
-              statusColor="bg-primary-container text-on-primary-container"
-            />
-            <FileRow 
-              name="OCR_Scan_Lab_Results.docx" 
-              info="Modified Yesterday • 1.1 MB" 
-              status="Draft" 
-              statusColor="bg-tertiary-container text-on-tertiary-container"
-            />
-          </div>
-        </div>
-
-        {/* Stats/Sidebar Info */}
-        <div className="lg:col-span-1 space-y-6">
-          <div className="p-6 bg-surface-container-low rounded-xl border-l-4 border-primary">
-            <h4 className="text-sm font-bold text-primary uppercase tracking-widest mb-4">System Status</h4>
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
-              <span className="text-sm font-medium">Production Node: Active</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
-              <span className="text-sm font-medium">Database: Online</span>
-            </div>
-          </div>
-          
-          <div className="p-6 bg-secondary-container/20 rounded-xl">
-            <h4 className="text-sm font-bold text-on-secondary-container uppercase tracking-widest mb-4">Storage Usage</h4>
-            <div className="w-full bg-slate-200 h-2 rounded-full mb-2">
-              <div className="bg-primary h-full rounded-full w-[65%]"></div>
-            </div>
-            <p className="text-xs text-on-surface-variant font-medium">65.2 GB of 100 GB used</p>
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function FileRow({ name, info, status, statusColor }: { name: string, info: string, status: string, statusColor: string }) {
-  return (
-    <div className="flex items-center justify-between p-4 bg-white rounded-lg hover:bg-surface-container-low transition-colors group ambient-shadow">
-      <div className="flex items-center gap-4">
-        <div className="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center">
-          <FileText className="text-on-surface-variant w-5 h-5" />
-        </div>
-        <div>
-          <p className="font-bold text-on-surface">{name}</p>
-          <p className="text-xs text-on-surface-variant">{info}</p>
-        </div>
-      </div>
-      <div className="flex items-center gap-4">
-        <span className={cn("px-3 py-1 text-[10px] font-bold rounded-full uppercase tracking-tighter", statusColor)}>
-          {status}
-        </span>
-        <button className="cursor-pointer opacity-0 group-hover:opacity-100 p-2 hover:bg-white rounded-full transition-all">
-          <MoreVertical className="w-4 h-4 text-on-surface-variant" />
-        </button>
-      </div>
     </div>
   );
 }

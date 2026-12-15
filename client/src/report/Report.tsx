@@ -44,27 +44,26 @@ export function Report() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    void loadReports();
-  }, []);
+    let cancelled = false;
 
-  const loadReports = async () => {
-    const nextReports = await listMartinReports();
-    setReports(nextReports);
-
-    if (nextReports.length > 0) {
+    listMartinReports().then(async (nextReports) => {
       const first = nextReports[0];
-      setSelectedReportId(first.id);
-      setSelectedReportName(first.name);
-      const products = await getReportProducts(first.id);
-      setInstruments(products.map((product, index) => ({ ...product, row_no: product.row_no || index + 1 })));
-    } else {
-      setSelectedReportId(null);
-      setSelectedReportName("");
-      setInstruments([]);
-    }
+      const products = first ? await getReportProducts(first.id) : [];
+      if (cancelled) {
+        return;
+      }
 
-    setLoading(false);
-  };
+      setReports(nextReports);
+      setSelectedReportId(first?.id ?? null);
+      setSelectedReportName(first?.name ?? "");
+      setInstruments(products.map((product, index) => ({ ...product, row_no: product.row_no || index + 1 })));
+      setLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const selectReport = async (report: MartinReportListResponse) => {
     setSelectedReportId(report.id);
@@ -276,6 +275,15 @@ export function Report() {
               <Plus className="h-4 w-4" />
               Create
             </button>
+            <button
+              type="button"
+              onClick={() => void handleDownloadTemplate()}
+              title="Download the spreadsheet template used by Import"
+              className="flex items-center gap-2 rounded-lg border border-outline-variant px-4 py-3 font-bold text-on-surface"
+            >
+              <Download className="h-4 w-4" />
+              Template
+            </button>
           </div>
         </div>
 
@@ -313,14 +321,6 @@ export function Report() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void handleDownloadTemplate()}
-                            className="flex items-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-xs font-bold text-on-surface"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            Template
-                          </button>
                           <button
                             type="button"
                             onClick={() => {

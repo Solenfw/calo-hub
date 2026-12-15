@@ -23,21 +23,21 @@ npm run dev
 
 The app runs at `http://localhost:3000`.
 
-If the backend is not running on the default port, set the API base explicitly:
+The browser never calls the Go API directly: requests go to `/api/*` on this app, and `next.config.ts` rewrites them to the API. If the backend is not on `http://localhost:8080`, set `API_URL` (read at `next dev` start and baked in by `next build`):
 
 ```bash
-NEXT_PUBLIC_API_URL=http://localhost:8080 npm run dev
+API_URL=http://localhost:8099 npm run dev
 ```
 
 ## Current routes
 
-The shell route group is under `src/app/(shell)` and is used for the main application pages.
+- `/login` -> sign-in page (accounts are created by an operator with `make user-create`; there is no signup)
 
-- `/` -> landing/dashboard page
-- `/dashboard` -> dashboard shell
+The shell route group is under `src/app/(shell)` and requires a session. `src/proxy.ts` redirects to `/login` when the session cookie is missing; the API rejects expired sessions with 401, which also sends the browser to `/login`.
+
+- `/` -> dashboard
 - `/catalog` -> searchable catalog UI
-- `/convert` -> conversion utility screen
-- `/extraction` -> extraction flow placeholder
+- `/convert` -> conversion utility screen (UI mock, not wired to the API yet)
 - `/report` -> Martin report management screen
 
 The active report UI is implemented in `src/report/Report.tsx` and mounted by `src/app/(shell)/report/page.tsx`.

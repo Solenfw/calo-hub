@@ -3,7 +3,6 @@ import {
   CheckSquare,
   Home,
   RefreshCw,
-  Scan,
 } from "lucide-react";
 
 export const navigationItems = [
@@ -21,12 +20,6 @@ export const navigationItems = [
     icon: RefreshCw,
   },
   {
-    href: "/extraction",
-    label: "Extraction",
-    mobileLabel: "Extract",
-    icon: Scan,
-  },
-  {
     href: "/report",
     label: "Report",
     mobileLabel: "Report",
@@ -36,7 +29,7 @@ export const navigationItems = [
 
 export function isNavigationActive(pathname: string, href: string) {
   if (href === "/") {
-    return pathname === "/" || pathname === "/dashboard";
+    return pathname === "/";
   }
 
   return pathname === href || pathname.startsWith(`${href}/`);

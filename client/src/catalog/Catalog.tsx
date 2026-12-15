@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from 'react';
-import { Search, Filter, ChevronLeft, ChevronRight, ChevronDown, Plus, X, ZoomIn, Copy, Check } from 'lucide-react';
+import { Search, Filter, ChevronLeft, ChevronRight, ChevronDown, X, ZoomIn, Copy, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ProductResponse } from '@/types';
 import { getImages, getProductByCode, searchProducts } from './productHandlers';
@@ -326,8 +326,7 @@ export function Catalog() {
                     {lang === 'EN' ? chosenItem.eng : chosenItem.viet}
                   </p>
                   <div className="space-y-4">
-                    <DetailRow label="Material" value="Hardened Steel" />
-                    <DetailRow label="Sterility" value="Non-Sterile" />
+                    <DetailRow label="Alternative code" value={chosenItem.alternative || "—"} />
                   </div>
                 </>
               ) : (
@@ -336,41 +335,9 @@ export function Catalog() {
                 </div>
               )}
             </div>
-
-            <button 
-              onClick={(e) => {
-                if (!chosenItem) {
-                  e.preventDefault();
-                  return; 
-                }
-              }}
-              aria-disabled={!chosenItem}
-              className="cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 w-full mt-8 bg-secondary-container text-on-secondary-container py-4 rounded-lg font-bold hover:bg-secondary-fixed-dim transition-all active:scale-95"
-            >
-              Request Technical Sheet
-            </button>
-          </div>
-
-          {/* Integration Ad */}
-          <div className="bg-primary-container p-8 rounded-xl relative overflow-hidden group">
-            <div className="relative z-10">
-              <h5 className="text-primary font-manrope font-bold text-lg mb-2">Direct Integration</h5>
-              <p className="text-primary/70 text-sm mb-6">Seamlessly export these codes directly to your medical inventory management system.</p>
-              <button className="cursor-pointer inline-flex items-center gap-2 text-primary font-bold text-sm hover:underline">
-                Learn More
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
           </div>
         </div>
 
-      </div>
-
-      {/* Floating Action Button */}
-      <div className="fixed bottom-8 right-8 z-40">
-        <button className="cursor-pointer w-14 h-14 bg-primary text-on-primary rounded-full shadow-2xl flex items-center justify-center hover:scale-105 active:scale-95 transition-transform">
-          <Plus className="w-6 h-6" />
-        </button>
       </div>
 
       {/* FULLSCREEN LIGHTBOX MODAL */}
