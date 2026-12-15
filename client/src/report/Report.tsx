@@ -16,13 +16,30 @@ import {
   deleteMartinReport,
   downloadImportTemplate,
   exportMartinReportPdf,
+  fetchReportProducts,
   getReportProducts,
   listMartinReports,
   updateReportProducts,
 } from "@/report/reportHandlers";
+import { buildReportWorkbook } from "@/report/reportWorkbook";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { MartinReportListResponse, ReportProductResponse } from "@/types";
 
 type InstrumentRow = ReportProductResponse;
+
+type ExportFormat = "pdf" | "xlsx";
+
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+const saveBlob = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  // Revoking in the same tick can cancel the download in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
 
 const createInstrumentRow = (rowNo: number): InstrumentRow => ({
   row_no: rowNo,
@@ -41,6 +58,9 @@ export function Report() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exportingId, setExportingId] = useState<number | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<MartinReportListResponse | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -92,18 +112,12 @@ export function Report() {
     await selectReport(created);
   };
 
+  // Runs after the user confirms in the delete dialog (pendingDelete).
   const handleDeleteReport = async (reportId: number) => {
-    const report = reports.find((entry) => entry.id === reportId);
-    if (!report) {
-      return;
-    }
-
-    const shouldDelete = window.confirm(`Delete "${report.name}"?`);
-    if (!shouldDelete) {
-      return;
-    }
-
+    setDeleting(true);
     const ok = await deleteMartinReport(reportId);
+    setDeleting(false);
+    setPendingDelete(null);
     if (!ok) {
       setError("The report could not be deleted.");
       return;
@@ -200,29 +214,30 @@ export function Report() {
 
   const handleDownloadTemplate = async () => {
     try {
-      const blob = await downloadImportTemplate();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "martin-import-template.xlsx";
-      link.click();
-      URL.revokeObjectURL(url);
+      saveBlob(await downloadImportTemplate(), "martin-import-template.xlsx");
     } catch (err) {
       setError(err instanceof Error ? err.message : "The import template could not be downloaded.");
     }
   };
 
-  const handleExport = async (report: MartinReportListResponse) => {
+  // Exports the report as saved on the server (unsaved edits are not included).
+  const handleExport = async (report: MartinReportListResponse, format: ExportFormat) => {
+    const baseName = report.name.replace(/\s+/g, "_") || "report";
+    setExportingId(report.id);
     try {
-      const blob = await exportMartinReportPdf(report.name);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${report.name.replace(/\s+/g, "_") || "report"}.pdf`;
-      link.click();
-      URL.revokeObjectURL(url);
+      if (format === "pdf") {
+        saveBlob(await exportMartinReportPdf(report.name), `${baseName}.pdf`);
+      } else {
+        const workbook = buildReportWorkbook(report.name, await fetchReportProducts(report.id));
+        const bytes = XLSX.write(workbook, { type: "array", bookType: "xlsx" });
+        saveBlob(new Blob([bytes], { type: XLSX_MIME }), `${baseName}.xlsx`);
+      }
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The report PDF could not be generated.");
+      const fallback = format === "pdf" ? "The report PDF could not be generated." : "The report spreadsheet could not be generated.";
+      setError(err instanceof Error ? err.message : fallback);
+    } finally {
+      setExportingId(null);
     }
   };
 
@@ -321,18 +336,22 @@ export function Report() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedReportId(report.id);
-                              setSelectedReportName(report.name);
-                              void handleExport(report);
-                            }}
-                            className="flex items-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-xs font-bold text-on-surface"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            Export
-                          </button>
+                          <div className="relative">
+                            <Download className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-on-surface" />
+                            <select
+                              aria-label={`Export ${report.name}`}
+                              value=""
+                              disabled={exportingId === report.id}
+                              onChange={(event) => void handleExport(report, event.target.value as ExportFormat)}
+                              className="cursor-pointer appearance-none rounded-lg border border-outline-variant bg-transparent py-2 pl-8 pr-3 text-xs font-bold text-on-surface disabled:cursor-wait disabled:opacity-60"
+                            >
+                              <option value="" disabled>
+                                {exportingId === report.id ? "Exporting..." : "Export"}
+                              </option>
+                              <option value="pdf">PDF (.pdf)</option>
+                              <option value="xlsx">Excel (.xlsx)</option>
+                            </select>
+                          </div>
                           <button
                             type="button"
                             onClick={() => {
@@ -349,7 +368,7 @@ export function Report() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleDeleteReport(report.id)}
+                            onClick={() => setPendingDelete(report)}
                             className="rounded-lg p-2 text-on-surface-variant transition hover:bg-surface-container-high"
                             aria-label={`Delete ${report.name}`}
                           >
@@ -481,6 +500,20 @@ export function Report() {
         className="hidden"
         onChange={(event) => {
           void handleImport(event);
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingDelete != null}
+        title={`Delete "${pendingDelete?.name ?? ""}"?`}
+        message="The report and all of its instrument rows will be removed. This cannot be undone."
+        confirmLabel="Delete"
+        busy={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) {
+            void handleDeleteReport(pendingDelete.id);
+          }
         }}
       />
     </div>

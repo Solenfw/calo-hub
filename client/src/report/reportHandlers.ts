@@ -70,10 +70,15 @@ export const getMartinReportByName = async (name: string): Promise<MartinReportL
     }
 };
 
-/** GET /report/all/{report_id} */
+/** GET /report/all/{report_id}; throws on failure. */
+export const fetchReportProducts = async (reportId: number): Promise<ReportProductResponse[]> => {
+    return await request<ReportProductResponse[]>(`/report/all/${reportId}`);
+};
+
+/** GET /report/all/{report_id}; returns [] on failure. */
 export const getReportProducts = async (reportId: number): Promise<ReportProductResponse[]> => {
     try {
-        return await request<ReportProductResponse[]>(`/report/all/${reportId}`);
+        return await fetchReportProducts(reportId);
     } catch (error) {
         console.error('Error fetching Martin report products:', error);
         return [];
