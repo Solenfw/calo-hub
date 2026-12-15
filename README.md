@@ -84,7 +84,7 @@ make user-disable username=alice                  # blocks login, signs out sess
 make user-enable username=alice
 ```
 
-These targets use the local database only. Sessions last 7 days in an HttpOnly cookie. The cookie is marked `Secure` by default; set `COOKIE_SECURE=false` for the API when testing over plain `http://` in a browser that refuses Secure cookies on localhost (Safari).
+These targets use the local database (`DATABASE_URL` from `~/.config/secrets/calohub/.env`). Production uses the same commands with a `-supabase` suffix (`migrate-status-supabase`, `migrate-up-supabase`, `user-create-supabase`, …), which read `DATABASE_URL` from `~/.config/secrets/calohub/prod.env` and ask you to type `supabase` before any write. Sessions last 7 days in an HttpOnly cookie. The cookie is marked `Secure` by default; set `COOKIE_SECURE=false` for the API when testing over plain `http://` in a browser that refuses Secure cookies on localhost (Safari).
 
 ## Testing
 

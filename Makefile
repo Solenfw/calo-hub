@@ -1,13 +1,24 @@
 .DEFAULT_GOAL := help
 
-# Local secrets/configuration are optional. `make` also reads variables from
-# the invoking shell, so CI can provide these without a local secrets file.
--include $(HOME)/.config/secrets/calohub/.env
-# Only the local URL reaches commands (server-local-run needs it). The Supabase
-# URL is never exported: the API falls back to SUPABASE_DATABASE_URL when
-# DATABASE_URL is empty, and only the *-supabase targets may use it.
+# One env file per environment, all with the keys of .env.example:
+#   ENV_FILE       local development (loaded here; DATABASE_URL = local DB)
+#   PROD_ENV_FILE  production (DATABASE_URL = Supabase); never loaded as a
+#                  whole, only read by the *-supabase targets via SUPABASE_DB_URL
+# `make` also reads variables from the invoking shell, so CI can provide these
+# without local secrets files.
+ENV_FILE ?= $(HOME)/.config/secrets/calohub/.env
+PROD_ENV_FILE ?= $(HOME)/.config/secrets/calohub/prod.env
+-include $(ENV_FILE)
+# Only the local URL reaches commands (server-local-run needs it). The API
+# falls back to SUPABASE_DATABASE_URL when DATABASE_URL is empty, so never
+# pass that one through.
 export DATABASE_URL
 unexport SUPABASE_DATABASE_URL
+
+# $(call env-file-value,FILE,KEY): the last KEY=value in FILE, read without
+# sourcing it (so other values need no shell quoting); one pair of surrounding
+# quotes is dropped.
+env-file-value = $(shell sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?$(2)[[:space:]]*=[[:space:]]*//p' "$(1)" 2>/dev/null | tail -n 1 | tr -d '\r' | sed -E -e 's/^"(.*)"[[:space:]]*$$/\1/' -e "s/^'(.*)'[[:space:]]*$$/\1/")
 
 # Override these on the command line when using a different setup, e.g.
 # `make migrate-up MIGRATIONS_DIR=server/migrations GOOSE=goose`.
@@ -15,7 +26,9 @@ GOOSE ?= goose
 DB_DRIVER ?= postgres
 MIGRATIONS_DIR ?= server/migrations
 DB_URL ?= $(if $(strip $(DATABASE_URL)),$(DATABASE_URL),$(GOOSE_DBSTRING))
-SUPABASE_DB_URL ?= $(SUPABASE_DATABASE_URL)
+# Production database: DATABASE_URL from PROD_ENV_FILE (read only when a
+# target needs it). Override with `SUPABASE_DB_URL=...` on the command line.
+SUPABASE_DB_URL ?= $(call env-file-value,$(PROD_ENV_FILE),DATABASE_URL)
 GO_VERSION_PACKAGE := ./...
 SERVER_BINARY ?= dist/calo-hub
 
@@ -26,6 +39,7 @@ SERVER_BINARY ?= dist/calo-hub
 	migrate-version migrate-validate migrate-fix install-goose \
 	migrate-status-supabase migrate-up-supabase migrate-down-supabase \
 	user-create user-passwd user-disable user-enable user-list \
+	user-create-supabase user-passwd-supabase user-disable-supabase user-enable-supabase user-list-supabase \
 	test test-race test-cover vet fmt fmt-check client-lint lint check \
 	build build-server build-client clean
 
@@ -63,6 +77,7 @@ help:
 	@echo '  user-disable           Block a login (username=...); signs out existing sessions'
 	@echo '  user-enable            Allow a disabled login again (username=...)'
 	@echo '  user-list              List accounts'
+	@echo '  user-*-supabase        Same account commands on Supabase (writes ask to confirm)'
 	@echo '  test / test-race       Run backend tests, optionally with the race detector'
 	@echo '  test-cover             Run backend tests with coverage summary'
 	@echo '  vet / client-lint      Run Go vet / frontend ESLint'
@@ -73,7 +88,7 @@ help:
 	@echo '  clean                  Remove generated Go build output'
 	@echo ''
 	@echo 'Migration connections: migrate-* use DATABASE_URL (or GOOSE_DBSTRING), local only;'
-	@echo 'migrate-*-supabase use SUPABASE_DATABASE_URL. Pass CONFIRM=supabase to skip the prompt.'
+	@echo '*-supabase use DATABASE_URL from $(PROD_ENV_FILE). Pass CONFIRM=supabase to skip the prompt.'
 	@echo 'Goose CLI: $(GOOSE); migration directory: $(MIGRATIONS_DIR).'
 
 ## Run the API using the current shell environment and local Go modules.
@@ -111,8 +126,8 @@ down:
 # Migration targets are split by database so a local command can never touch
 # Supabase:
 #   migrate-*           local database only: DATABASE_URL (or GOOSE_DBSTRING)
-#   migrate-*-supabase  Supabase only: SUPABASE_DATABASE_URL; up/down ask for a
-#                       typed confirmation (CONFIRM=supabase skips it in scripts)
+#   migrate-*-supabase  Supabase only: DATABASE_URL from PROD_ENV_FILE; up/down
+#                       ask for a typed confirmation (CONFIRM=supabase skips it)
 # Goose commands are silenced with @ so database URLs are never echoed.
 
 # Goose treats GOOSE_DRIVER/GOOSE_DBSTRING in the environment as the whole
@@ -123,19 +138,19 @@ GOOSE_RUN = env -u GOOSE_DRIVER -u GOOSE_DBSTRING -u GOOSE_MIGRATION_DIR $(GOOSE
 # Refuse a local target without a local URL, or with one that points at Supabase.
 define require-local-db
 @test -n "$(strip $(DB_URL))" || { echo 'Set DATABASE_URL (local Compose DB) or GOOSE_DBSTRING before running migrations.' >&2; exit 2; }
-@test "$(DB_URL)" != "$(SUPABASE_DB_URL)" || { echo 'DATABASE_URL equals SUPABASE_DATABASE_URL; refusing to run a local migration target.' >&2; exit 2; }
+@test "$(DB_URL)" != "$(SUPABASE_DB_URL)" || { echo 'Local DATABASE_URL equals the production one in $(PROD_ENV_FILE); refusing to run a local target.' >&2; exit 2; }
 @case "$(DB_URL)" in *supabase*) echo 'DATABASE_URL points at Supabase; refusing to run a local migration target.' >&2; exit 2;; esac
 endef
 
-# Require SUPABASE_DATABASE_URL before any Supabase target.
+# Require a production URL before any Supabase target.
 define require-supabase-db
-@test -n "$(strip $(SUPABASE_DB_URL))" || { echo 'Set SUPABASE_DATABASE_URL before running Supabase migrations.' >&2; exit 2; }
+@test -n "$(strip $(SUPABASE_DB_URL))" || { echo 'No DATABASE_URL found in $(PROD_ENV_FILE) (or pass SUPABASE_DB_URL=...).' >&2; exit 2; }
 endef
 
 # Ask for a typed confirmation before a Supabase write; $(1) is the goose command.
 define confirm-supabase
 $(require-supabase-db)
-@test "$(CONFIRM)" = supabase || { printf 'About to run goose $(1) against SUPABASE. Type "supabase" to continue: ' >&2; read answer && test "$$answer" = supabase; } || { echo 'Aborted; nothing was run against Supabase.' >&2; exit 1; }
+@test "$(CONFIRM)" = supabase || { printf 'About to run "$(1)" against SUPABASE. Type "supabase" to continue: ' >&2; read answer && test "$$answer" = supabase; } || { echo 'Aborted; nothing was run against Supabase.' >&2; exit 1; }
 endef
 
 ## Create a timestamped SQL migration; provide the suffix with `name=...`.
@@ -209,13 +224,13 @@ migrate-status-supabase:
 
 ## Apply all pending migrations to Supabase after a typed confirmation.
 migrate-up-supabase:
-	$(call confirm-supabase,up)
+	$(call confirm-supabase,goose up)
 	@echo 'Applying migrations to Supabase PostgreSQL...'
 	@$(GOOSE_RUN) "$(DB_DRIVER)" "$(SUPABASE_DB_URL)" up
 
 ## Roll back the latest Supabase migration after a typed confirmation.
 migrate-down-supabase:
-	$(call confirm-supabase,down)
+	$(call confirm-supabase,goose down)
 	@echo 'Rolling back the latest migration on Supabase PostgreSQL...'
 	@$(GOOSE_RUN) "$(DB_DRIVER)" "$(SUPABASE_DB_URL)" down
 
@@ -227,10 +242,11 @@ migrate-validate:
 migrate-fix:
 	@$(GOOSE_RUN) fix
 
-# Accounts are provisioned here; the app has no signup. These targets use the
-# local database only (same guard as migrate-*). For another database, run the
-# CLI directly: `cd server && DATABASE_URL=... go run ./cmd/user create ...`.
+# Accounts are provisioned here; the app has no signup. user-* use the local
+# database (same guard as migrate-*); user-*-supabase use production and ask
+# for the same typed confirmation before writes.
 USER_CLI = cd server && DATABASE_URL="$(DB_URL)" go run ./cmd/user
+USER_CLI_SUPABASE = cd server && DATABASE_URL="$(SUPABASE_DB_URL)" go run ./cmd/user
 
 define require-username
 @test -n "$(strip $(username))" || { echo 'Usage: make $@ username=alice' >&2; exit 2; }
@@ -264,6 +280,35 @@ user-enable:
 user-list:
 	$(require-local-db)
 	@$(USER_CLI) list
+
+## Create a production login after confirmation (username=... [name="..."]).
+user-create-supabase:
+	$(require-username)
+	$(call confirm-supabase,user create $(username))
+	@$(USER_CLI_SUPABASE) create -username "$(username)" -name "$(name)"
+
+## Set a new production password after confirmation (username=...).
+user-passwd-supabase:
+	$(require-username)
+	$(call confirm-supabase,user passwd $(username))
+	@$(USER_CLI_SUPABASE) passwd -username "$(username)"
+
+## Block a production login after confirmation (username=...).
+user-disable-supabase:
+	$(require-username)
+	$(call confirm-supabase,user disable $(username))
+	@$(USER_CLI_SUPABASE) disable -username "$(username)"
+
+## Allow a disabled production login again after confirmation (username=...).
+user-enable-supabase:
+	$(require-username)
+	$(call confirm-supabase,user enable $(username))
+	@$(USER_CLI_SUPABASE) enable -username "$(username)"
+
+## List production accounts (read-only, no confirmation).
+user-list-supabase:
+	$(require-supabase-db)
+	@$(USER_CLI_SUPABASE) list
 
 ## Install the Goose CLI matching the version used by the Go module.
 install-goose:
