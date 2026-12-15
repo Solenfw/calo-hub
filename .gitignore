@@ -86,6 +86,11 @@ pnpm-lock.yaml
 temp.*
 temp/
 
+## tmp data files
+server/data/csv/tmp/
+
+
+
 ## auto generated
 .codex/
 .agents/
