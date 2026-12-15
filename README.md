@@ -69,9 +69,22 @@ npm install
 npm run dev
 ```
 
-The frontend is served at `http://localhost:3000`.
+The frontend is served at `http://localhost:3000`. It proxies `/api/*` to the Go API; if the API is not on `http://localhost:8080`, set `API_URL` before starting it.
 
-If the backend is not on the default port, set `NEXT_PUBLIC_API_URL` before starting the app.
+### Accounts and login
+
+Every page and API route except login requires a session. There is no signup: create accounts with the CLI (passwords are prompted, never passed as arguments):
+
+```bash
+make migrate-up                                   # adds the users/sessions tables
+make user-create username=alice name="Alice Nguyen"
+make user-list
+make user-passwd username=alice                   # also signs out alice's sessions
+make user-disable username=alice                  # blocks login, signs out sessions
+make user-enable username=alice
+```
+
+These targets use the local database only. Sessions last 7 days in an HttpOnly cookie. The cookie is marked `Secure` by default; set `COOKIE_SECURE=false` for the API when testing over plain `http://` in a browser that refuses Secure cookies on localhost (Safari).
 
 ## Testing
 
