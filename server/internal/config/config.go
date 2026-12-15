@@ -5,6 +5,8 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 )
 
 // Config stores the runtime settings the application reads from configuration
@@ -14,7 +16,14 @@ import (
 type Config struct {
 	// DB DSN, port, external API keys, etc.
 	DatabaseURL string
-	Port 			string
+	Port        string
+	// CookieSecure marks the session cookie Secure (HTTPS only). Defaults to
+	// true; set COOKIE_SECURE=false only for plain-HTTP local development.
+	CookieSecure bool
+	// CORSAllowedOrigins lists origins allowed to call the API directly with
+	// cookies (comma-separated CORS_ALLOWED_ORIGINS). Empty by default because
+	// the frontend proxies /api on its own origin.
+	CORSAllowedOrigins []string
 }
 
 // Load reads configuration values and returns a populated Config instance.
@@ -33,9 +42,26 @@ func Load() (*Config, error) {
 		port = "8080"
 	}
 
+	cookieSecure := true
+	if raw := strings.TrimSpace(os.Getenv("COOKIE_SECURE")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf("COOKIE_SECURE must be true or false, got %q", raw)
+		}
+		cookieSecure = parsed
+	}
+
+	var origins []string
+	for _, origin := range strings.Split(os.Getenv("CORS_ALLOWED_ORIGINS"), ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			origins = append(origins, origin)
+		}
+	}
+
 	return &Config{
-		DatabaseURL: dbURL,
-		Port: port,
+		DatabaseURL:        dbURL,
+		Port:               port,
+		CookieSecure:       cookieSecure,
+		CORSAllowedOrigins: origins,
 	}, nil
-	
 }

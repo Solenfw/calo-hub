@@ -36,11 +36,13 @@ func main() {
 
 	catalogRepo := repository.NewCatalogRepository(pool)
 	reportRepo := repository.NewReportRepository(pool)
+	userRepo := repository.NewUserRepository(pool)
 
+	authHandler := handler.NewAuthHandler(userRepo, cfg.CookieSecure)
 	catalogHandler := handler.NewCatalogHandler(catalogRepo)
 	reportHandler := handler.NewReportHandler(reportRepo, catalogRepo)
 
-	r := router.New(catalogHandler, reportHandler)
+	r := router.New(authHandler, cfg.CORSAllowedOrigins, catalogHandler, reportHandler)
 
 	log.Println("Starting server on :8080")
 	if err := http.ListenAndServe( ":" + cfg.Port, loggingMiddleware(r)); err != nil {

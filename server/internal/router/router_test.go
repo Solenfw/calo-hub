@@ -7,10 +7,86 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/solenfw/calo-hub/internal/auth"
 	"github.com/solenfw/calo-hub/internal/handler"
 	"github.com/solenfw/calo-hub/internal/models"
+	"github.com/solenfw/calo-hub/internal/repository"
 	"github.com/solenfw/calo-hub/internal/router"
 )
+
+// openGate lets every request through so the dispatch tests exercise routing
+// only; the session checks are covered by the TestNewRoutes*Session tests.
+type openGate struct{}
+
+func (openGate) RegisterRoutes(chi.Router)                  {}
+func (openGate) RequireAuth(next http.Handler) http.Handler { return next }
+
+// sessionStore accepts exactly one session token hash.
+type sessionStore struct {
+	validHash []byte
+}
+
+func (s sessionStore) GetUserByUsername(context.Context, string) (models.User, error) {
+	return models.User{}, repository.ErrNotFound
+}
+
+func (s sessionStore) RecordLogin(context.Context, models.Session) error { return nil }
+
+func (s sessionStore) GetSessionUser(_ context.Context, tokenHash []byte) (models.User, error) {
+	if s.validHash != nil && string(tokenHash) == string(s.validHash) {
+		return models.User{ID: 1, Username: "alice", IsActive: true}, nil
+	}
+	return models.User{}, repository.ErrNotFound
+}
+
+func (s sessionStore) DeleteSession(context.Context, []byte) error { return nil }
+
+func TestNewRoutesRejectProtectedRoutesWithoutSession(t *testing.T) {
+	store := &recordingCatalogStore{}
+	r := router.New(handler.NewAuthHandler(sessionStore{}, true), nil,
+		handler.NewCatalogHandler(store), handler.NewReportHandler(store))
+
+	for _, path := range []string{"/catalog/products?q=knife", "/report/", "/report/all/1", "/report/template", "/auth/me"} {
+		recorder := httptest.NewRecorder()
+		r.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Code != http.StatusUnauthorized {
+			t.Errorf("GET %s status = %d, want %d", path, recorder.Code, http.StatusUnauthorized)
+		}
+	}
+	if store.called != "" {
+		t.Fatalf("handler called = %q without a session", store.called)
+	}
+
+	// Login and logout stay reachable without a session.
+	recorder := httptest.NewRecorder()
+	r.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/auth/logout", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("POST /auth/logout status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+}
+
+func TestNewRoutesAllowProtectedRoutesWithSession(t *testing.T) {
+	token, tokenHash, err := auth.NewSessionToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &recordingCatalogStore{}
+	r := router.New(handler.NewAuthHandler(sessionStore{validHash: tokenHash}, true), nil,
+		handler.NewCatalogHandler(store))
+
+	req := httptest.NewRequest(http.MethodGet, "/catalog/products?q=knife", nil)
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: token})
+	recorder := httptest.NewRecorder()
+	r.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	if store.called != "GetProductsByTerms" {
+		t.Fatalf("called = %q, want GetProductsByTerms", store.called)
+	}
+}
 
 type recordingCatalogStore struct {
 	called   string
@@ -85,7 +161,7 @@ func TestNewRoutesDispatchToExpectedHandler(t *testing.T) {
 	store := &recordingCatalogStore{}
 	catalogHandler := handler.NewCatalogHandler(store)
 	catalogReportHandler := handler.NewReportHandler(store)
-	r := router.New(catalogHandler, catalogReportHandler)
+	r := router.New(openGate{}, nil, catalogHandler, catalogReportHandler)
 
 	tests := []struct {
 		name       string
@@ -117,6 +193,11 @@ func TestNewRoutesDispatchToExpectedHandler(t *testing.T) {
 		{
 			name:       "Martin report list route",
 			path:       "/report/",
+			wantCalled: "GetAllMartinReportLists",
+		},
+		{
+			name:       "Martin report list route without trailing slash",
+			path:       "/report",
 			wantCalled: "GetAllMartinReportLists",
 		},
 		{
@@ -170,7 +251,7 @@ func TestNewRoutesDispatchToExpectedHandler(t *testing.T) {
 
 func TestNewRoutesServesMartinTemplateDownload(t *testing.T) {
 	store := &recordingCatalogStore{}
-	r := router.New(handler.NewCatalogHandler(store), handler.NewReportHandler(store))
+	r := router.New(openGate{}, nil, handler.NewCatalogHandler(store), handler.NewReportHandler(store))
 	recorder := httptest.NewRecorder()
 
 	r.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/report/template", nil))
@@ -191,7 +272,7 @@ func TestNewRoutesServesMartinTemplateDownload(t *testing.T) {
 
 func TestNewRoutesRejectsWrongMethod(t *testing.T) {
 	store := &recordingCatalogStore{}
-	r := router.New(handler.NewCatalogHandler(store))
+	r := router.New(openGate{}, nil, handler.NewCatalogHandler(store))
 	recorder := httptest.NewRecorder()
 
 	r.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/catalog/products?q=knife", nil))
@@ -206,7 +287,7 @@ func TestNewRoutesRejectsWrongMethod(t *testing.T) {
 
 func TestNewRoutesReturnsNotFoundForUnknownPath(t *testing.T) {
 	store := &recordingCatalogStore{}
-	r := router.New(handler.NewCatalogHandler(store))
+	r := router.New(openGate{}, nil, handler.NewCatalogHandler(store))
 	recorder := httptest.NewRecorder()
 
 	r.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/catalog/not-a-route", nil))

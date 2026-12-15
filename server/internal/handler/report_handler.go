@@ -332,9 +332,13 @@ func (h *ReportHandler) DownloadImportTemplate(w http.ResponseWriter, r *http.Re
 }
 
 func (h *ReportHandler) RegisterRoutes(r chi.Router) {
+	// List/create answer with and without the trailing slash: the frontend's
+	// /api proxy (Next.js) strips trailing slashes before forwarding.
+	r.Get("/report", h.ListMartinReports)
 	r.Get("/report/", h.ListMartinReports)
 	r.Get("/report/template", h.DownloadImportTemplate)
 	r.Get("/report/{name}", h.GetMartinReportByName)
+	r.Post("/report", h.CreateMartinReport)
 	r.Post("/report/", h.CreateMartinReport)
 	r.Delete("/report/{report_id}", h.DeleteMartinReport)
 	r.Put("/report/{report_id}/products", h.UpdateReportProducts)

@@ -7,10 +7,11 @@
 package router
 
 import (
+	"net/http"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/cors"
 )
-
 
 // routable is the minimal interface an HTTP component must satisfy to be
 // attached to the application router. This keeps the router generic and allows
@@ -20,23 +21,38 @@ type routable interface {
 	RegisterRoutes(r chi.Router)
 }
 
-// New builds a chi router and registers all supplied handlers with the shared
-// middleware configuration. It centralizes route assembly so individual
-// handlers remain focused on their endpoint logic.
-func New(handlers ...routable) chi.Router {
-	r := chi.NewRouter()
-	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"https://*", "http://*"},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"},
-		ExposedHeaders:   []string{"Link"},
-		AllowCredentials: false,
-		MaxAge:           300, // Maximum value not ignored by any of major browsers
-	}))
+// authGate registers the public auth routes and supplies the middleware that
+// guards every other route.
+type authGate interface {
+	routable
+	RequireAuth(next http.Handler) http.Handler
+}
 
-	for _, h := range handlers {
-		h.RegisterRoutes(r)
+// New builds a chi router: the auth routes are public and every handler in
+// protected requires a logged-in session.
+//
+// allowedOrigins lists browser origins allowed to call the API directly with
+// cookies. The frontend normally reaches the API through its own /api proxy
+// (same origin), so this is usually empty and no CORS headers are sent.
+func New(auth authGate, allowedOrigins []string, protected ...routable) chi.Router {
+	r := chi.NewRouter()
+	if len(allowedOrigins) > 0 {
+		r.Use(cors.Handler(cors.Options{
+			AllowedOrigins:   allowedOrigins,
+			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+			AllowedHeaders:   []string{"Accept", "Content-Type"},
+			AllowCredentials: true,
+			MaxAge:           300, // Maximum value not ignored by any of major browsers
+		}))
 	}
+
+	auth.RegisterRoutes(r)
+	r.Group(func(r chi.Router) {
+		r.Use(auth.RequireAuth)
+		for _, h := range protected {
+			h.RegisterRoutes(r)
+		}
+	})
 
 	return r
 }
