@@ -23,23 +23,12 @@ import {
 } from "@/report/reportHandlers";
 import { buildReportWorkbook } from "@/report/reportWorkbook";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { saveBlob, saveWorkbook } from "@/lib/download";
 import type { MartinReportListResponse, ReportProductResponse } from "@/types";
 
 type InstrumentRow = ReportProductResponse;
 
 type ExportFormat = "pdf" | "xlsx";
-
-const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
-const saveBlob = (blob: Blob, filename: string) => {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  // Revoking in the same tick can cancel the download in some browsers.
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
 
 const createInstrumentRow = (rowNo: number): InstrumentRow => ({
   row_no: rowNo,
@@ -228,9 +217,7 @@ export function Report() {
       if (format === "pdf") {
         saveBlob(await exportMartinReportPdf(report.name), `${baseName}.pdf`);
       } else {
-        const workbook = buildReportWorkbook(report.name, await fetchReportProducts(report.id));
-        const bytes = XLSX.write(workbook, { type: "array", bookType: "xlsx" });
-        saveBlob(new Blob([bytes], { type: XLSX_MIME }), `${baseName}.xlsx`);
+        saveWorkbook(buildReportWorkbook(report.name, await fetchReportProducts(report.id)), `${baseName}.xlsx`);
       }
       setError(null);
     } catch (err) {

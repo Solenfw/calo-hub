@@ -133,6 +133,9 @@ func seedRepositoryFixtures(t *testing.T) {
 	}
 
 	_, err = pool.Exec(ctx, `
+		INSERT INTO brands (code, name) VALUES ('Martin', 'Martin'), ('Aesculap', 'Aesculap')
+			ON CONFLICT (code) DO NOTHING;
+
 		INSERT INTO products (code, eng, viet, alternative, brand) VALUES
 			('P-001', 'Live Alpha Clamp', 'Kẹp Alpha', 'ALT-001', 'Martin'),
 			('P-002', 'Live Valve Holder', 'Giá đỡ van', 'ALT-002', 'Aesculap'),

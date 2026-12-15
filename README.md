@@ -86,6 +86,33 @@ make user-enable username=alice
 
 These targets use the local database (`DATABASE_URL` from `~/.config/secrets/calohub/.env`). Production uses the same commands with a `-supabase` suffix (`migrate-status-supabase`, `migrate-up-supabase`, `user-create-supabase`, …), which read `DATABASE_URL` from `~/.config/secrets/calohub/prod.env` and ask you to type `supabase` before any write. Sessions last 7 days in an HttpOnly cookie. The cookie is marked `Secure` by default; set `COOKIE_SECURE=false` for the API when testing over plain `http://` in a browser that refuses Secure cookies on localhost (Safari).
 
+### Code conversion and adding a brand
+
+The Convert page (`/convert`) turns product codes into their equivalents in another brand, one at a time or in bulk (up to 1,000 codes, downloadable as `.xlsx`). The source brand is detected from each code, since codes are unique across brands.
+
+Conversions are data, not code:
+
+- `brands`: one row per brand. `code` is the value used in `products.brand`; `name` is what the UI shows. The brand pickers list this table.
+- `code_conversions`: directed pairs `source_code → target_code`. Converting a code to brand X returns the targets whose product belongs to X. Pairs are one-way because the data is not symmetric (several Martin codes can map to one Aesculap code, which maps back to only one of them), so add both directions when both should work.
+
+To add a brand, run this with `psql` against the target database (`psql "$DATABASE_URL"`). The CSV paths are on your machine:
+
+```sql
+BEGIN;
+-- 1. Register the brand (code = value used in products.brand).
+INSERT INTO brands (code, name) VALUES ('Stema', 'Stema');
+
+-- 2. Load its products. CSV header: code,eng,viet,alternative,brand
+\copy products (code, eng, viet, alternative, brand) FROM 'stema_products.csv' WITH (FORMAT csv, HEADER true)
+
+-- 3. Load conversion pairs. CSV header: source_code,target_code
+--    Every code must already exist in products, in any brand.
+\copy code_conversions (source_code, target_code) FROM 'stema_conversions.csv' WITH (FORMAT csv, HEADER true)
+COMMIT;
+```
+
+If any row fails (unknown brand, missing product, duplicate pair), the whole transaction rolls back and nothing is half-loaded. No code changes or redeploys are needed; the new brand appears in the Convert page immediately.
+
 ## Testing
 
 Run the backend tests from `server/`:
