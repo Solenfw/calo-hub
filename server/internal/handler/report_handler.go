@@ -60,7 +60,13 @@ func NewReportHandler(store ReportStore, catalogStores ...CatalogStore) *ReportH
 }
 
 func (h *ReportHandler) resolveReportProductImages(ctx context.Context, products []models.ReportProduct) ([]models.ReportProduct, error) {
-	if h.catalog == nil || len(products) == 0 {
+	return resolveProductImages(ctx, h.catalog, products)
+}
+
+// resolveProductImages fills each row without an image URL with the first
+// catalog image for its code. Rows whose code has no images stay empty.
+func resolveProductImages(ctx context.Context, catalog CatalogStore, products []models.ReportProduct) ([]models.ReportProduct, error) {
+	if catalog == nil || len(products) == 0 {
 		return products, nil
 	}
 
@@ -75,7 +81,7 @@ func (h *ReportHandler) resolveReportProductImages(ctx context.Context, products
 			continue
 		}
 
-		images, err := h.catalog.GetImagesByCode(ctx, product.Code)
+		images, err := catalog.GetImagesByCode(ctx, product.Code)
 		if err != nil {
 			if errors.Is(err, repository.ErrNotFound) {
 				continue
