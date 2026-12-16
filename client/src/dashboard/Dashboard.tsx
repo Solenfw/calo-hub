@@ -6,6 +6,7 @@ import {
   CheckSquare,
   ArrowRight,
   Rocket,
+  Layers,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import Link from 'next/link';
@@ -78,7 +79,7 @@ export function Dashboard() {
         {/* Report Card */}
         <motion.div
           whileHover={{ scale: 1.01 }}
-            className="group md:col-span-2 lg:col-span-3 bg-primary text-on-primary p-8 rounded-xl shadow-[0_12px_40px_rgba(0,93,182,0.15)] flex items-center justify-between hover:bg-primary-dim transition-all duration-300 relative overflow-hidden"
+            className="group md:col-span-2 lg:col-span-2 bg-primary text-on-primary p-8 rounded-xl shadow-[0_12px_40px_rgba(0,93,182,0.15)] flex items-center justify-between hover:bg-primary-dim transition-all duration-300 relative overflow-hidden"
         >
           <div className="max-w-md relative z-10">
             <div className="w-12 h-12 rounded-lg bg-white/20 flex items-center justify-center mb-6">
@@ -101,6 +102,27 @@ export function Dashboard() {
               className="rounded-xl object-cover h-full w-full opacity-90"
               referrerPolicy="no-referrer"
             />
+          </div>
+        </motion.div>
+
+        {/* Product Categories Card */}
+        <motion.div
+          whileHover={{ scale: 1.01 }}
+          className="group md:col-span-2 lg:col-span-1 bg-surface-container-lowest p-8 rounded-xl ambient-shadow flex flex-col justify-between hover:bg-surface-container-low transition-all duration-300 relative overflow-hidden"
+        >
+          <div className="relative z-10">
+            <div className="w-12 h-12 rounded-lg bg-secondary-container text-secondary flex items-center justify-center mb-6">
+              <Layers className="w-6 h-6" />
+            </div>
+            <h2 className="text-2xl font-bold text-on-surface mb-2">Product Categories</h2>
+            <p className="text-on-surface-variant">Browse KLS Martin instrument sets by category, preview their contents, and download them as PDF or Excel.</p>
+          </div>
+          <div className="mt-8 flex items-center gap-2 text-primary font-semibold text-sm group-hover:gap-4 transition-all">
+            <Link href="/categories">Browse Sets</Link>
+            <ArrowRight className="w-4 h-4" />
+          </div>
+          <div className="absolute right-[-10%] bottom-[-10%] opacity-5 group-hover:opacity-10 transition-opacity">
+            <Layers className="w-40 h-40" />
           </div>
         </motion.div>
       </section>

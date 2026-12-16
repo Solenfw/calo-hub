@@ -24,7 +24,7 @@ export function buildReportWorkbook(reportName: string, products: ReportProductR
 
 // Excel sheet names are at most 31 characters, cannot contain : \ / ? * [ ]
 // and cannot start or end with an apostrophe.
-function toSheetName(name: string): string {
+export function toSheetName(name: string): string {
   const cleaned = name
     .replace(/[:\\/?*[\]]/g, " ")
     .trim()

@@ -2,6 +2,7 @@ import {
   BookOpen,
   CheckSquare,
   Home,
+  Layers,
   RefreshCw,
 } from "lucide-react";
 
@@ -24,6 +25,12 @@ export const navigationItems = [
     label: "Report",
     mobileLabel: "Report",
     icon: CheckSquare,
+  },
+  {
+    href: "/categories",
+    label: "Product Categories",
+    mobileLabel: "Sets",
+    icon: Layers,
   },
 ] as const;
 
