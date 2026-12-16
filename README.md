@@ -1,185 +1,224 @@
 # Calo Hub
 
-Calo Hub is a full-stack medical instrument catalog and Martin report workflow. The backend is implemented in Go and exposes the catalog/report API, while the frontend is a Next.js app that handles product search, report management, spreadsheet imports, and PDF export.
+Calo Hub is an internal web app for KLS Martin / Aesculap medical instruments: a searchable product catalog, brand-to-brand code conversion, instrument set lists, and instrument reports exported as PDF or Excel. The backend is a Go API over PostgreSQL; the frontend is a Next.js app.
 
-> Status: the core catalog and Martin report flows are in place and the backend/frontend are wired together. The project is still evolving, but the main report and catalog paths are active instead of placeholder-only.
+Every page requires a login. There is no self-service signup: accounts are created by whoever runs the server.
+
+| Page | What it does |
+|---|---|
+| **Home** (`/`) | Entry points to every tool. |
+| **Online Catalog** (`/catalog`) | Search products by code or description (English/Vietnamese), view images. |
+| **Quick Convert** (`/convert`) | Convert product codes between brands (Martin ↔ Aesculap), one at a time or up to 1,000 at once, with `.xlsx` download. |
+| **Report** (`/report`) | Create instrument reports, edit rows, import from a spreadsheet, export as PDF or `.xlsx`. |
+| **Product Categories** (`/categories`) | Browse KLS Martin instrument sets by category, preview their contents, download as PDF (English or Vietnamese) or `.xlsx`. |
+
+More detail: [server/README.md](server/README.md) (API, data model) and [client/README.md](client/README.md) (frontend).
 
 ## Stack
 
-- Backend: Go, chi, pgx, PostgreSQL, goose
-- Frontend: Next.js, React, TypeScript, Tailwind CSS, xlsx, Lucide icons
-- PDF generation: embedded Roboto TTF with go-pdf/fpdf
-- Local tooling: Docker Compose, Go tests, and npm scripts
+- **Backend:** Go 1.26, chi, pgx, PostgreSQL 17, goose migrations, go-pdf/fpdf (embedded Roboto font for Vietnamese), excelize
+- **Frontend:** Next.js 16, React 19, TypeScript, Tailwind CSS 4, SheetJS (`xlsx`), Lucide icons
+- **Databases:** a local PostgreSQL container for development; Supabase PostgreSQL in production
+- **Tooling:** Docker / OrbStack, Make, goose CLI
 
-## Current working flows
+## Configuration
 
-### Backend
+Secrets live outside the repo, one env file per environment, both with the keys of [`.env.example`](.env.example):
 
-The Go API boots from [server/cmd/app/main.go](server/cmd/app/main.go) and wires together the database pool, catalog repository, report repository, and handlers.
+| File | Used for |
+|---|---|
+| `~/.config/secrets/calohub/.env` | local development: `DATABASE_URL` points at the local container. The Makefile and Docker Compose read it. |
+| `~/.config/secrets/calohub/prod.env` | production: `DATABASE_URL` points at Supabase. Only the `*-supabase` make targets read it. |
 
-The router registers the main routes:
+The Go API itself reads only these variables:
 
-- `GET /catalog/products?q=...`
-- `GET /catalog/products/{code}`
-- `GET /catalog/images/{code}`
-- `GET /report/`
-- `GET /report/{name}`
-- `GET /report/all/{report_id}`
-- `GET /report/{name}/pdf`
-- `GET /report/template`
-- `POST /report/`
-- `PUT /report/{report_id}/products`
-- `DELETE /report/{report_id}`
+| Variable | Default | Purpose |
+|---|---|---|
+| `DATABASE_URL` | required | PostgreSQL connection string |
+| `PORT` | `8080` | HTTP port |
+| `COOKIE_SECURE` | `true` | Marks the session cookie `Secure`. Set `false` only for plain-`http://` testing in a browser that refuses Secure cookies on localhost (Safari). |
+| `CORS_ALLOWED_ORIGINS` | empty | Comma-separated origins allowed to call the API directly. Not needed normally: the browser reaches the API through the frontend's `/api` proxy. |
 
-The report flow includes backend image resolution: when a report row has no explicit image URL, the backend resolves it from catalog data before generating the PDF.
-
-### Frontend
-
-The active UI is centered on the report page at `/report`.
-
-- The client-side report screen lets the user create, load, save, update, import, and export Martin reports.
-- Spreadsheet imports use `xlsx` and accept tabular data in the expected code/description/quantity format.
-- PDF export calls the backend report export endpoint and downloads the resulting file.
-- The old selector-only flow has been replaced by the report workflow.
+The frontend reads `API_URL` (default `http://localhost:8080`): where its `/api/*` proxy forwards to.
 
 ## Local setup
 
-### Start the database
+Prerequisites: Go 1.26+, Node 22+, Docker or OrbStack, and the goose CLI (`make install-goose`, then make sure `~/go/bin` is on your `PATH`; in fish: `fish_add_path ~/go/bin`).
+
+**1. Start PostgreSQL.** Pass the env file explicitly: the Compose file fills `POSTGRES_USER` and friends from `GOOSE_USER`, `GOOSE_PASSWORD` and `GOOSE_DB`, which Compose only substitutes from `--env-file` or the shell, not from `env_file:`.
 
 ```bash
-docker compose up -d
+docker compose --env-file ~/.config/secrets/calohub/.env up -d db
 ```
 
-### Run the Go API
-
-From the project root or inside `server/`:
+**2. Create the schema.**
 
 ```bash
-cd server
-go run cmd/app/main.go
+make migrate-up
 ```
 
-The API listens on `http://localhost:8080`.
+**3. Load data.** See [Loading data into a new database](#loading-data-into-a-new-database).
 
-### Run the frontend
+**4. Create your account.**
 
 ```bash
-cd client
-npm install
-npm run dev
+make user-create username=alice name="Alice Nguyen"   # prompts for the password twice
 ```
 
-The frontend is served at `http://localhost:3000`. It proxies `/api/*` to the Go API; if the API is not on `http://localhost:8080`, set `API_URL` before starting it.
-
-### Accounts and login
-
-Every page and API route except login requires a session. There is no signup: create accounts with the CLI (passwords are prompted, never passed as arguments):
+**5. Run the API and the frontend** (two terminals):
 
 ```bash
-make migrate-up                                   # adds the users/sessions tables
+make server-local-run     # API on http://localhost:8080
+make client-install       # first time only
+make client-local-run     # app on http://localhost:3000
+```
+
+Open <http://localhost:3000> and sign in.
+
+## Accounts
+
+```bash
 make user-create username=alice name="Alice Nguyen"
 make user-list
-make user-passwd username=alice                   # also signs out alice's sessions
-make user-disable username=alice                  # blocks login, signs out sessions
+make user-passwd username=alice      # new password; signs out alice everywhere
+make user-disable username=alice     # blocks login; signs out alice everywhere
 make user-enable username=alice
 ```
 
-These targets use the local database (`DATABASE_URL` from `~/.config/secrets/calohub/.env`). Production uses the same commands with a `-supabase` suffix (`migrate-status-supabase`, `migrate-up-supabase`, `user-create-supabase`, …), which read `DATABASE_URL` from `~/.config/secrets/calohub/prod.env` and ask you to type `supabase` before any write. Sessions last 7 days in an HttpOnly cookie. The cookie is marked `Secure` by default; set `COOKIE_SECURE=false` for the API when testing over plain `http://` in a browser that refuses Secure cookies on localhost (Safari).
+Passwords are typed at a hidden prompt (at least 8 characters), never passed as arguments, and stored only as bcrypt hashes. Users cannot change their own password in the app; ask whoever runs the server. Sessions last 7 days.
 
-### Code conversion and adding a brand
+## Production (Supabase)
 
-The Convert page (`/convert`) turns product codes into their equivalents in another brand, one at a time or in bulk (up to 1,000 codes, downloadable as `.xlsx`). The source brand is detected from each code, since codes are unique across brands.
+Every database command has a `-supabase` twin that uses `DATABASE_URL` from `prod.env`. Anything that writes asks you to type `supabase` first (`CONFIRM=supabase` skips the prompt in scripts):
 
-Conversions are data, not code:
+```bash
+make migrate-status-supabase                       # read-only
+make migrate-up-supabase
+make user-create-supabase username=alice name="Alice Nguyen"
+make user-list-supabase                            # read-only
+make sets-import-supabase file=~/Downloads/kls_martin_product_all_sets.xlsx
+```
 
-- `brands`: one row per brand. `code` is the value used in `products.brand`; `name` is what the UI shows. The brand pickers list this table.
-- `code_conversions`: directed pairs `source_code → target_code`. Converting a code to brand X returns the targets whose product belongs to X. Pairs are one-way because the data is not symmetric (several Martin codes can map to one Aesculap code, which maps back to only one of them), so add both directions when both should work.
+The plain targets (`migrate-*`, `user-*`, `sets-import`) only ever touch the local database and refuse a URL that looks like Supabase. Use the session or direct connection (port 5432) in `prod.env`; the transaction pooler (6543) can break goose.
 
-To add a brand, run this with `psql` against the target database (`psql "$DATABASE_URL"`). The CSV paths are on your machine:
+When building the frontend for deployment, set `API_URL` at **build** time; `next build` bakes it in.
+
+## Loading data into a new database
+
+Migrations create the tables but not the catalog data. The catalog (`products`, `images`) and reports come from a Supabase CSV export; the instrument sets come from the KLS Martin workbook.
+
+**Catalog and reports.** Run with `psql "$DATABASE_URL"` after `make migrate-up`, from the folder holding the CSV export. Order matters: brands must exist before products, and the conversion pairs are built from the loaded products.
 
 ```sql
 BEGIN;
--- 1. Register the brand (code = value used in products.brand).
+-- Brands first: products.brand must reference one.
+INSERT INTO brands (code, name) VALUES ('Martin', 'Martin'), ('BBraun', 'Aesculap (B. Braun)');
+
+\copy products (code, eng, viet, alternative, brand) FROM 'products.csv' WITH (FORMAT csv, HEADER true)
+
+-- images.csv stores the text[] column as a JSON array.
+CREATE TEMP TABLE images_stage (code text, images text) ON COMMIT DROP;
+\copy images_stage FROM 'images.csv' WITH (FORMAT csv, HEADER true)
+INSERT INTO images (code, images)
+SELECT code, ARRAY(SELECT e.v FROM jsonb_array_elements_text(images::jsonb) WITH ORDINALITY e(v, o) ORDER BY e.o)
+FROM images_stage;
+
+-- Brand-to-brand conversion pairs, from products.alternative
+-- (placeholders such as 99-999-99-99 and unknown codes are skipped).
+INSERT INTO code_conversions (source_code, target_code)
+SELECT p.code, t.code FROM products p JOIN products t ON t.code = p.alternative AND t.brand <> p.brand;
+
+\copy report_list (id, name) FROM 'report_list.csv' WITH (FORMAT csv, HEADER true)
+\copy report_products (report_id, row_no, code, description, image, quantity) FROM 'report_products.csv' WITH (FORMAT csv, HEADER true)
+SELECT setval(pg_get_serial_sequence('report_list', 'id'), (SELECT max(id) FROM report_list));
+COMMIT;
+```
+
+Keep CSV exports out of git: `server/data/csv/tmp/` is ignored for this.
+
+**Instrument sets.**
+
+```bash
+make sets-import file=~/Downloads/kls_martin_product_all_sets.xlsx DRY_RUN=1   # parse and summarize only
+make sets-import file=~/Downloads/kls_martin_product_all_sets.xlsx
+```
+
+## Adding a brand
+
+Conversions are data, not code: the Convert page lists the `brands` table and converts through `code_conversions` pairs (`source_code → target_code`, one-way; add both directions when both should work). To add a brand:
+
+```sql
+BEGIN;
 INSERT INTO brands (code, name) VALUES ('Stema', 'Stema');
-
--- 2. Load its products. CSV header: code,eng,viet,alternative,brand
+-- CSV header: code,eng,viet,alternative,brand
 \copy products (code, eng, viet, alternative, brand) FROM 'stema_products.csv' WITH (FORMAT csv, HEADER true)
-
--- 3. Load conversion pairs. CSV header: source_code,target_code
---    Every code must already exist in products, in any brand.
+-- CSV header: source_code,target_code (every code must exist in products)
 \copy code_conversions (source_code, target_code) FROM 'stema_conversions.csv' WITH (FORMAT csv, HEADER true)
 COMMIT;
 ```
 
-If any row fails (unknown brand, missing product, duplicate pair), the whole transaction rolls back and nothing is half-loaded. No code changes or redeploys are needed; the new brand appears in the Convert page immediately.
+A bad row rolls the whole transaction back. The brand appears on the Convert page immediately, with no code change or redeploy.
 
-### Product categories and sets
+## Instrument set workbook
 
-The Product Categories page (`/categories`) lists the KLS Martin instrument sets by category. Each set can be previewed in English or Vietnamese and downloaded as PDF (English or Vietnamese, same layout as report PDFs) or `.xlsx` (`stt, code, description, description_vi, qty`, which the Reports import accepts).
-
-The data comes from the set list workbook (`kls_martin_product_all_sets.xlsx`), whose row fills mark the structure:
+`make sets-import` reads the KLS Martin set list (`kls_martin_product_all_sets.xlsx`). The header row starts with `NO`; the columns are NO, English, Vietnamese, CODE, and the row fill colour marks the structure:
 
 | Fill | Row |
 |---|---|
 | dark yellow `FFC000` | category (NO = letter) |
-| green `4EA72E` | set (NO = number, CODE = set code, optional) |
-| light yellow `FFFF00` | sterilization container line, skipped |
+| green `4EA72E` | set (NO = number; CODE = set code, optional) |
+| light yellow `FFFF00` | sterilization container line: skipped |
 | none | item of the current set |
 
-```bash
-make sets-import file=~/Downloads/kls_martin_product_all_sets.xlsx DRY_RUN=1   # parse and summarize only
-make sets-import file=~/Downloads/kls_martin_product_all_sets.xlsx             # replace local data
-make sets-import-supabase file=~/Downloads/kls_martin_product_all_sets.xlsx    # production, asks to confirm
-```
+An import replaces all categories, sets and items in one transaction; if anything fails, nothing changes. The workbook has no quantities, so each item gets one at import: mostly 1, about one in four between 2 and 8, never above 9 for a code within a set. Quantities are derived from the set and code, so importing the same file again gives the same numbers. Names and descriptions shown in the app and in downloads come from the catalog when the code exists there, otherwise from the workbook.
 
-An import replaces all categories, sets and items in one transaction; if anything fails, nothing changes. The workbook has no quantities, so each item gets one at import (mostly 1, about one in four 2–8, never above 9 per code in a set). Quantities are derived from the set and code, so importing the same file again gives the same numbers. Descriptions shown on the page and in downloads come from the catalog (`products`) when the code exists there, otherwise from the workbook.
+## Make targets
+
+`make help` lists everything. The everyday ones:
+
+| Target | |
+|---|---|
+| `server-local-run`, `client-local-run`, `client-install` | Run the API / the frontend locally |
+| `migrate-up`, `migrate-down`, `migrate-status`, `migrate-create name=...` | Local migrations |
+| `user-create`, `user-passwd`, `user-disable`, `user-enable`, `user-list` | Local accounts |
+| `sets-import file=... [DRY_RUN=1]` | Local instrument set import |
+| `*-supabase` | Production versions of the above (see [Production](#production-supabase)) |
+| `test`, `vet`, `client-lint`, `check` | Tests and linters (`check` = test + lint + build) |
+| `build` | Build the API binary (`dist/calo-hub`) and the frontend |
 
 ## Testing
 
-Run the backend tests from `server/`:
-
 ```bash
-cd server
-go test ./...
+make test           # go test ./... in server/
+make vet
+make client-lint
+make check          # tests, linters and both builds
 ```
 
-Run the client lint check from `client/`:
-
-```bash
-cd client
-npm run lint
-```
+The repository tests start a throwaway PostgreSQL with testcontainers, so Docker/OrbStack must be running; without Docker they are skipped. The frontend has no test suite yet; lint and `next build` (type-checking) are the checks.
 
 ## Repository layout
 
 ```text
 calo-hub/
-├── client/                      # Next.js frontend
-│   ├── src/app/(shell)/report/ # report page route
-│   ├── src/report/              # report UI + handlers
-│   ├── src/catalog/             # catalog UI + API calls
-│   ├── src/components/          # shared UI
-│   ├── src/types/               # API TypeScript models
-│   ├── package.json
-│   └── README.md
-├── server/                      # Go backend
-│   ├── cmd/app/main.go          # entrypoint
-│   ├── internal/handler/        # catalog + report handlers
-│   ├── internal/repository/      # PostgreSQL repositories
-│   ├── internal/service/pdf/    # PDF renderer and font embedding
-│   ├── internal/router/          # chi route registration
-│   ├── migrations/              # database migrations
-│   ├── data/                    # CSV/XLSX resources
-│   └── README.md
-├── docker-compose.yml
-├── docker-compose.prod.yml
+├── client/                    Next.js frontend (see client/README.md)
+├── server/                    Go API (see server/README.md)
+│   ├── cmd/app/               API server
+│   ├── cmd/user/              account CLI (make user-*)
+│   ├── cmd/sets/              instrument set importer (make sets-import)
+│   ├── internal/              handlers, repositories, auth, PDF, ...
+│   ├── migrations/            goose SQL migrations
+│   └── data/                  reference data (catalog CSV, report import template)
+├── Dockerfile                 API image
+├── docker-compose.yml         local PostgreSQL (+ API image)
+├── docker-compose.prod.yml    production overrides (see Known issues)
 ├── Makefile
-├── README.md
-└── .env.example
+└── .env.example               keys for the secrets env files
 ```
 
-## Notes
+## Known issues
 
-- This monorepo is still being refined, but the catalog/report backend and the report frontend are the current active workstreams.
-- The PDF generator is expected to work with UTF-8-friendly content using the embedded Roboto font, and the backend resolves missing product images internally.
-- The project is not yet a fully polished production deployment; it is a working development codebase with an active report feature set.
+- `docker-compose.prod.yml` overrides services (`api`, `frontend`) that the base compose file does not define, and maps port 8000 while the API listens on 8080. It does not work as is.
+- `make compose` runs `docker compose up -d` without `--env-file`, so it hits the blank-password problem described in [Local setup](#local-setup). Use the command shown there.
+- `client/Dockerfile` copies `package-lock.json`, which `.gitignore` excludes, so the client image cannot be built from a fresh clone.
+- There is no login rate limiting yet. Each attempt costs about 250 ms of password hashing, but repeated attempts are not capped.
