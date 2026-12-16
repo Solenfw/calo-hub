@@ -40,6 +40,7 @@ SERVER_BINARY ?= dist/calo-hub
 	migrate-status-supabase migrate-up-supabase migrate-down-supabase \
 	user-create user-passwd user-disable user-enable user-list \
 	user-create-supabase user-passwd-supabase user-disable-supabase user-enable-supabase user-list-supabase \
+	sets-import sets-import-supabase \
 	test test-race test-cover vet fmt fmt-check client-lint lint check \
 	build build-server build-client clean
 
@@ -78,6 +79,8 @@ help:
 	@echo '  user-enable            Allow a disabled login again (username=...)'
 	@echo '  user-list              List accounts'
 	@echo '  user-*-supabase        Same account commands on Supabase (writes ask to confirm)'
+	@echo '  sets-import            Replace product categories/sets from a set list (file=SETS.xlsx [DRY_RUN=1])'
+	@echo '  sets-import-supabase   Same on Supabase (asks to confirm)'
 	@echo '  test / test-race       Run backend tests, optionally with the race detector'
 	@echo '  test-cover             Run backend tests with coverage summary'
 	@echo '  vet / client-lint      Run Go vet / frontend ESLint'
@@ -309,6 +312,30 @@ user-enable-supabase:
 user-list-supabase:
 	$(require-supabase-db)
 	@$(USER_CLI_SUPABASE) list
+
+# Product categories and sets come from the KLS Martin set list workbook. An
+# import replaces all existing categories, sets and items.
+# Some shells (fish) pass `file=~/...` through without expanding the tilde, so
+# expand a leading ~/ here.
+SETS_FILE = $(abspath $(patsubst ~/%,$(HOME)/%,$(strip $(file))))
+SETS_IMPORT_ARGS = import -file "$(SETS_FILE)" $(if $(DRY_RUN),-dry-run)
+
+define require-sets-file
+@test -n "$(strip $(file))" || { echo 'Usage: make $@ file=path/to/sets.xlsx [DRY_RUN=1]' >&2; exit 2; }
+@test -f "$(SETS_FILE)" || { echo 'No such file: $(SETS_FILE)' >&2; exit 2; }
+endef
+
+## Replace local product categories/sets from `file=...` (DRY_RUN=1 only parses).
+sets-import:
+	$(require-sets-file)
+	$(require-local-db)
+	@cd server && DATABASE_URL="$(DB_URL)" go run ./cmd/sets $(SETS_IMPORT_ARGS)
+
+## Replace production product categories/sets from `file=...` after confirmation.
+sets-import-supabase:
+	$(require-sets-file)
+	$(call confirm-supabase,sets import $(notdir $(file)))
+	@cd server && DATABASE_URL="$(SUPABASE_DB_URL)" go run ./cmd/sets $(SETS_IMPORT_ARGS)
 
 ## Install the Goose CLI matching the version used by the Go module.
 install-goose:

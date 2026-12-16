@@ -113,6 +113,27 @@ COMMIT;
 
 If any row fails (unknown brand, missing product, duplicate pair), the whole transaction rolls back and nothing is half-loaded. No code changes or redeploys are needed; the new brand appears in the Convert page immediately.
 
+### Product categories and sets
+
+The Product Categories page (`/categories`) lists the KLS Martin instrument sets by category. Each set can be previewed in English or Vietnamese and downloaded as PDF (English or Vietnamese, same layout as report PDFs) or `.xlsx` (`stt, code, description, description_vi, qty`, which the Reports import accepts).
+
+The data comes from the set list workbook (`kls_martin_product_all_sets.xlsx`), whose row fills mark the structure:
+
+| Fill | Row |
+|---|---|
+| dark yellow `FFC000` | category (NO = letter) |
+| green `4EA72E` | set (NO = number, CODE = set code, optional) |
+| light yellow `FFFF00` | sterilization container line, skipped |
+| none | item of the current set |
+
+```bash
+make sets-import file=~/Downloads/kls_martin_product_all_sets.xlsx DRY_RUN=1   # parse and summarize only
+make sets-import file=~/Downloads/kls_martin_product_all_sets.xlsx             # replace local data
+make sets-import-supabase file=~/Downloads/kls_martin_product_all_sets.xlsx    # production, asks to confirm
+```
+
+An import replaces all categories, sets and items in one transaction; if anything fails, nothing changes. The workbook has no quantities, so each item gets one at import (mostly 1, about one in four 2–8, never above 9 per code in a set). Quantities are derived from the set and code, so importing the same file again gives the same numbers. Descriptions shown on the page and in downloads come from the catalog (`products`) when the code exists there, otherwise from the workbook.
+
 ## Testing
 
 Run the backend tests from `server/`:
