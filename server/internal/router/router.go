@@ -21,6 +21,18 @@ type routable interface {
 	RegisterRoutes(r chi.Router)
 }
 
+// HealthPath is the public liveness probe used by the hosting platform
+// (Render's health check).
+const HealthPath = "/healthz"
+
+// health reports that the process is up. It deliberately does not check the
+// database: if Postgres has a blip, restarting this process would not help.
+func health(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
+}
+
 // authGate registers the public auth routes and supplies the middleware that
 // guards every other route.
 type authGate interface {
@@ -45,6 +57,9 @@ func New(auth authGate, allowedOrigins []string, protected ...routable) chi.Rout
 			MaxAge:           300, // Maximum value not ignored by any of major browsers
 		}))
 	}
+
+	r.Get(HealthPath, health)
+	r.Head(HealthPath, health)
 
 	auth.RegisterRoutes(r)
 	r.Group(func(r chi.Router) {

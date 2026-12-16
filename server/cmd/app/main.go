@@ -69,6 +69,8 @@ func (rec *responseRecorder) WriteHeader(statusCode int) {
 }
 
 // loggingMiddleware records the status code, method, path, and duration.
+// Successful health checks are not logged: the platform sends one every few
+// seconds and they would drown out real traffic. Failed ones still are.
 func loggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -81,6 +83,9 @@ func loggingMiddleware(next http.Handler) http.Handler {
 
 		next.ServeHTTP(rec, r)
 
+		if r.URL.Path == router.HealthPath && rec.statusCode < http.StatusBadRequest {
+			return
+		}
 		// Now you can see exactly which requests are failing
 		log.Printf("[%d] %s %s (%s)", rec.statusCode, r.Method, r.URL.Path, time.Since(start))
 	})

@@ -66,6 +66,22 @@ func TestNewRoutesRejectProtectedRoutesWithoutSession(t *testing.T) {
 	}
 }
 
+func TestHealthCheckIsPublic(t *testing.T) {
+	r := router.New(handler.NewAuthHandler(sessionStore{}, true), nil)
+
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		recorder := httptest.NewRecorder()
+		r.ServeHTTP(recorder, httptest.NewRequest(method, router.HealthPath, nil))
+
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s %s status = %d, want %d without a session", method, router.HealthPath, recorder.Code, http.StatusOK)
+		}
+		if method == http.MethodGet && recorder.Body.String() != "{\"status\":\"ok\"}\n" {
+			t.Fatalf("body = %q", recorder.Body.String())
+		}
+	}
+}
+
 func TestNewRoutesAllowProtectedRoutesWithSession(t *testing.T) {
 	token, tokenHash, err := auth.NewSessionToken()
 	if err != nil {
